@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Teleprompter">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Teleprompter</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #111;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* ── EDIT SCREEN ── */
+  #editScreen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 24px 20px 20px;
+    background: #111;
+  }
+
+  #editScreen h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    margin-bottom: 16px;
+    color: #fff;
+    text-align: center;
+  }
+
+  #scriptInput {
+    flex: 1;
+    width: 100%;
+    background: #1e1e1e;
+    color: #f0f0f0;
+    border: 1px solid #333;
+    border-radius: 12px;
+    padding: 16px;
+    font-size: 17px;
+    line-height: 1.6;
+    resize: none;
+    outline: none;
+    -webkit-appearance: none;
+  }
+  #scriptInput::placeholder { color: #555; }
+
+  #startBtn {
+    margin-top: 16px;
+    width: 100%;
+    padding: 18px;
+    background: #f5c518;
+    color: #000;
+    font-size: 18px;
+    font-weight: 700;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s;
+  }
+  #startBtn:active { opacity: 0.8; }
+
+  /* ── PROMPTER SCREEN ── */
+  #prompterScreen {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: #000;
+    flex-direction: column;
+  }
+  #prompterScreen.active { display: flex; }
+
+  /* Progress bar */
+  #progressBar {
+    position: fixed;
+    top: 0; left: 0;
+    height: 4px;
+    background: #f5c518;
+    width: 0%;
+    z-index: 100;
+    transition: width 0.1s linear;
+  }
+
+  /* Scrolling text container */
+  #scrollContainer {
+    flex: 1;
+    overflow-y: scroll;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 60px 24px 200px;
+    cursor: pointer;
+    /* hide scrollbar */
+    scrollbar-width: none;
+  }
+  #scrollContainer::-webkit-scrollbar { display: none; }
+
+  #scriptText {
+    font-size: 42px;
+    line-height: 1.55;
+    color: #fff;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #scriptText.mirrored { transform: scaleX(-1); }
+
+  #scriptText .word {
+    display: inline;
+    transition: background 0.1s, color 0.1s;
+  }
+  #scriptText .word.active {
+    background: #f5c518;
+    color: #000;
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+
+  /* Fixed bottom controls */
+  #controls {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(10,10,10,0.95);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid #2a2a2a;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    z-index: 99;
+  }
+
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .ctrl-row:last-child { margin-bottom: 0; }
+
+  .ctrl-label {
+    font-size: 11px;
+    color: #888;
+    white-space: nowrap;
+    width: 36px;
+    flex-shrink: 0;
+    text-align: right;
+  }
+
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 4px;
+    background: #333;
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: #f5c518;
+    cursor: pointer;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: #f5c518;
+    border: none;
+    cursor: pointer;
+  }
+
+  .ctrl-val {
+    font-size: 12px;
+    color: #ccc;
+    width: 30px;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .ctrl-btn {
+    flex: 1;
+    padding: 10px 6px;
+    border: 1px solid #333;
+    border-radius: 8px;
+    background: #1a1a1a;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s;
+    text-align: center;
+  }
+  .ctrl-btn:active, .ctrl-btn.on { background: #f5c518; color: #000; border-color: #f5c518; }
+
+  #timerDisplay {
+    font-size: 12px;
+    color: #888;
+    text-align: center;
+    margin-top: 2px;
+  }
+
+  /* Pause overlay hint */
+  #pauseHint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(245,197,24,0.9);
+    color: #000;
+    font-size: 20px;
+    font-weight: 700;
+    padding: 14px 28px;
+    border-radius: 30px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    z-index: 200;
+  }
+  #pauseHint.show { opacity: 1; }
+
+  /* Hidden video to prevent screen sleep */
+  #noSleepVideo {
+    position: fixed;
+    top: -1px; left: -1px;
+    width: 1px; height: 1px;
+    opacity: 0.01;
+    pointer-events: none;
+    z-index: -1;
+  }
+</style>
+</head>
+<body>
+
+<!-- No-sleep tiny video -->
+<video id="noSleepVideo" muted playsinline loop>
+  <source src="data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAGm1kYXQAAAAA" type="video/mp4">
+</video>
+
+<!-- EDIT SCREEN -->
+<div id="editScreen">
+  <h1>Teleprompter</h1>
+  <textarea id="scriptInput" placeholder="Paste or type your script here…" spellcheck="false"></textarea>
+  <button id="startBtn">Start ▶</button>
+</div>
+
+<!-- PROMPTER SCREEN -->
+<div id="prompterScreen">
+  <div id="progressBar"></div>
+
+  <div id="scrollContainer">
+    <div id="scriptText"></div>
+  </div>
+
+  <div id="pauseHint">PAUSED</div>
+
+  <div id="controls">
+    <div class="btn-row">
+      <button class="ctrl-btn" id="playPauseBtn">⏸ Pause</button>
+      <button class="ctrl-btn" id="mirrorBtn">⇔ Mirror</button>
+      <button class="ctrl-btn" id="backBtn">← Back</button>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">Size</span>
+      <input type="range" id="fontSlider" min="24" max="96" value="42">
+      <span class="ctrl-val" id="fontVal">42</span>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">Speed</span>
+      <input type="range" id="speedSlider" min="1" max="10" value="3">
+      <span class="ctrl-val" id="speedVal">3</span>
+    </div>
+
+    <div id="timerDisplay">— : —</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── Elements ──
+  const editScreen     = document.getElementById('editScreen');
+  const prompterScreen = document.getElementById('prompterScreen');
+  const scriptInput    = document.getElementById('scriptInput');
+  const startBtn       = document.getElementById('startBtn');
+  const scrollContainer= document.getElementById('scrollContainer');
+  const scriptText     = document.getElementById('scriptText');
+  const progressBar    = document.getElementById('progressBar');
+  const pauseHint      = document.getElementById('pauseHint');
+  const playPauseBtn   = document.getElementById('playPauseBtn');
+  const mirrorBtn      = document.getElementById('mirrorBtn');
+  const backBtn        = document.getElementById('backBtn');
+  const fontSlider     = document.getElementById('fontSlider');
+  const fontVal        = document.getElementById('fontVal');
+  const speedSlider    = document.getElementById('speedSlider');
+  const speedVal       = document.getElementById('speedVal');
+  const timerDisplay   = document.getElementById('timerDisplay');
+  const noSleepVideo   = document.getElementById('noSleepVideo');
+
+  // ── State ──
+  let isPlaying   = false;
+  let isMirrored  = false;
+  let animFrame   = null;
+  let lastTime    = null;
+  let words       = [];   // {el, top} cached after render
+  let fontSize    = 42;
+  let scrollSpeed = 3;    // px per second base unit × factor
+
+  // Speed px/sec mapping (speed 1→10 → ~20px/s to ~200px/s)
+  const speedToPx = s => s * 20;
+
+  // ── No-sleep ──
+  function enableNoSleep() {
+    noSleepVideo.play().catch(() => {});
+  }
+  function disableNoSleep() {
+    noSleepVideo.pause();
+  }
+
+  // ── Build word spans ──
+  function buildWordSpans(text) {
+    scriptText.innerHTML = '';
+    words = [];
+    // Split preserving whitespace runs between words
+    const tokens = text.split(/(\s+)/);
+    tokens.forEach(token => {
+      if (/^\s+$/.test(token)) {
+        scriptText.appendChild(document.createTextNode(token));
+      } else if (token.length) {
+        const span = document.createElement('span');
+        span.className = 'word';
+        span.textContent = token;
+        scriptText.appendChild(span);
+        words.push({ el: span });
+      }
+    });
+  }
+
+  function cacheWordPositions() {
+    const containerTop = scrollContainer.getBoundingClientRect().top;
+    words.forEach(w => {
+      const r = w.el.getBoundingClientRect();
+      // top relative to scrollContainer viewport origin → add scrollTop
+      w.top = r.top - containerTop + scrollContainer.scrollTop;
+      w.bottom = r.bottom - containerTop + scrollContainer.scrollTop;
+    });
+  }
+
+  // ── Highlight word nearest vertical center ──
+  let lastHighlightIdx = -1;
+  function updateHighlight() {
+    const center = scrollContainer.scrollTop + scrollContainer.clientHeight * 0.42;
+    let best = 0, bestDist = Infinity;
+    for (let i = 0; i < words.length; i++) {
+      const mid = (words[i].top + words[i].bottom) / 2;
+      const dist = Math.abs(mid - center);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    }
+    if (best !== lastHighlightIdx) {
+      if (lastHighlightIdx >= 0) words[lastHighlightIdx].el.classList.remove('active');
+      words[best].el.classList.add('active');
+      lastHighlightIdx = best;
+    }
+  }
+
+  // ── Progress bar & timer ──
+  function updateProgress() {
+    const el = scrollContainer;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 0) return;
+    const pct = el.scrollTop / maxScroll;
+    progressBar.style.width = (pct * 100).toFixed(2) + '%';
+
+    // Timer: remaining scroll distance / px per second
+    const remaining = maxScroll - el.scrollTop;
+    const pxPerSec  = speedToPx(scrollSpeed);
+    const secs      = Math.max(0, Math.round(remaining / pxPerSec));
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    timerDisplay.textContent = `${m}:${s.toString().padStart(2,'0')} remaining`;
+  }
+
+  // ── Animation loop ──
+  function tick(ts) {
+    if (!isPlaying) { lastTime = null; return; }
+    if (!lastTime) lastTime = ts;
+    const delta = ts - lastTime;
+    lastTime = ts;
+
+    const pxPerSec = speedToPx(scrollSpeed);
+    const move = pxPerSec * (delta / 1000);
+    const maxScroll = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+
+    scrollContainer.scrollTop = Math.min(scrollContainer.scrollTop + move, maxScroll);
+
+    updateHighlight();
+    updateProgress();
+
+    if (scrollContainer.scrollTop >= maxScroll) {
+      isPlaying = false;
+      playPauseBtn.textContent = '▶ Play';
+      return;
+    }
+
+    animFrame = requestAnimationFrame(tick);
+  }
+
+  function startScroll() {
+    if (isPlaying) return;
+    isPlaying = true;
+    lastTime = null;
+    animFrame = requestAnimationFrame(tick);
+    playPauseBtn.textContent = '⏸ Pause';
+    playPauseBtn.classList.remove('on');
+  }
+
+  function pauseScroll() {
+    isPlaying = false;
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    lastTime = null;
+    playPauseBtn.textContent = '▶ Play';
+    playPauseBtn.classList.add('on');
+  }
+
+  function togglePlayPause() {
+    if (isPlaying) {
+      pauseScroll();
+      showPauseHint();
+    } else {
+      startScroll();
+      hidePauseHint();
+    }
+  }
+
+  // ── Pause hint ──
+  let hintTimer = null;
+  function showPauseHint() {
+    pauseHint.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(hidePauseHint, 1200);
+  }
+  function hidePauseHint() { pauseHint.classList.remove('show'); }
+
+  // ── Start prompter ──
+  startBtn.addEventListener('click', () => {
+    const text = scriptInput.value.trim();
+    if (!text) return;
+
+    buildWordSpans(text);
+    scriptText.style.fontSize = fontSize + 'px';
+    scrollContainer.scrollTop = 0;
+    lastHighlightIdx = -1;
+
+    editScreen.style.display = 'none';
+    prompterScreen.classList.add('active');
+
+    enableNoSleep();
+
+    // Cache after layout paint
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        cacheWordPositions();
+        updateProgress();
+        startScroll();
+      });
+    });
+  });
+
+  // ── Back button ──
+  backBtn.addEventListener('click', () => {
+    pauseScroll();
+    disableNoSleep();
+    progressBar.style.width = '0%';
+    timerDisplay.textContent = '— : —';
+    prompterScreen.classList.remove('active');
+    editScreen.style.display = 'flex';
+  });
+
+  // ── Tap to pause/resume (touch & click on scroll area) ──
+  let touchMoved = false;
+  scrollContainer.addEventListener('touchstart', () => { touchMoved = false; }, { passive: true });
+  scrollContainer.addEventListener('touchmove',  () => { touchMoved = true;  }, { passive: true });
+  scrollContainer.addEventListener('touchend', (e) => {
+    if (!touchMoved) { e.preventDefault(); togglePlayPause(); }
+  });
+  scrollContainer.addEventListener('click', togglePlayPause);
+
+  // Prevent control bar taps from bubbling to scrollContainer
+  document.getElementById('controls').addEventListener('click', e => e.stopPropagation());
+  document.getElementById('controls').addEventListener('touchend', e => e.stopPropagation());
+
+  // ── Play/Pause button ──
+  playPauseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePlayPause();
+  });
+
+  // ── Mirror toggle ──
+  mirrorBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    isMirrored = !isMirrored;
+    scriptText.classList.toggle('mirrored', isMirrored);
+    mirrorBtn.classList.toggle('on', isMirrored);
+  });
+
+  // ── Font size slider ──
+  fontSlider.addEventListener('input', () => {
+    fontSize = parseInt(fontSlider.value);
+    fontVal.textContent = fontSize;
+    scriptText.style.fontSize = fontSize + 'px';
+    // Recache after reflow
+    requestAnimationFrame(() => {
+      requestAnimationFrame(cacheWordPositions);
+    });
+  });
+
+  // ── Speed slider ──
+  speedSlider.addEventListener('input', () => {
+    scrollSpeed = parseInt(speedSlider.value);
+    speedVal.textContent = scrollSpeed;
+    updateProgress();
+  });
+
+  // ── Recache on resize/orientation ──
+  window.addEventListener('resize', () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(cacheWordPositions);
+    });
+  });
+
+  // ── Scroll event: update progress even if user manually scrolls ──
+  scrollContainer.addEventListener('scroll', () => {
+    updateHighlight();
+    updateProgress();
+  }, { passive: true });
+
+})();
+</script>
+</body>
+</html>
